@@ -73,7 +73,7 @@ fi
 d WINMAC_MAPDATA_BUDGET 40;       d WINMAC_COPY_ORDER split
 d WINMAC_BATCH_CLAMPS 1
 # The switches that name the title's shader programs (WINMAC_UAV_SIZE_LEVEL0, WINMAC_HALVES_WHOLE_WAVE_LDS,
-# WINMAC_NO_DEPTH_WRITE, WINMAC_TEXTURE_BACK) take their defaults from the title profile's [shaders]
+# WINMAC_TEXTURE_BACK) take their defaults from the title profile's [shaders]
 # (crates/winmac-gpu/src/title_defaults.rs); one set here wins.
 d WINMAC_HEAP_LOCKS 1;            d WINMAC_HEAP_SYNC_THREADS 4
 d WINMAC_ASYNC_SUBMIT 1;          d WINMAC_ASYNC_PREWARM 1
@@ -322,7 +322,12 @@ if [ "${WINMAC_GPU:-}" = metal ]; then
   # Spacing is on by default only on Apple family 10, where it was measured with projection. On an M4 Max (family 9,
   # MetalFX interpolation, #250) it held pacing at 50 ms / 20 fps for a whole session with 34.9 ms frames otherwise;
   # other GPUs keep it off unless WINMAC_METALFX_FG_SPACING=1 is set.
-  fg_family=$("$(dirname "$0")/../../target/metal/gpu-family" 2> /dev/null) || fg_family=0
+  # tools/macos/setup-arm64.sh alone makes no target/metal, only the ARM64 bridge's folder: the same program is in there.
+  fg_family=0
+  for fg_dir in metal metal-arm64; do
+    fg_family=$("$(dirname "$0")/../../target/$fg_dir/gpu-family" 2> /dev/null) && break
+    fg_family=0
+  done
   if [ "$fg_family" = 1010 ]; then d WINMAC_METALFX_FG_SPACING 1; else d WINMAC_METALFX_FG_SPACING 0; fi
   # 64-bit image maxima and minima (the title's hair and alpha prepasses) as Metal's own texture atomics, which Apple
   # family 9 and later have, in place of locks in the shader. A thread at a held lock spins up to 4 million times: in a
@@ -360,6 +365,12 @@ if [ "${WINMAC_GPU:-}" = metal ]; then
   d WINMAC_HALVES_FAST_FIRST 1
   d WINMAC_HALVES_GROUP_SKIP 1
   d WINMAC_SHADER_CLEAN 1
+  # The clean-up passes from 64 up give the same results in less GPU time. Measured on Apple family 9 (M4 Pro) and 10
+  # (M5 Pro) only, so other families keep the passes they had.
+  case "$fg_family" in 1009|1010) ;; *) d WINMAC_SHADER_CLEAN_PASSES 31 ;; esac
+  # With hardware rays the top-level structures are updated where they stand, 12 times in a row at most, in place of
+  # being built each frame. Measured on Apple family 10 (M5 Pro) only.
+  if [ "$fg_family" = 1010 ] && [ "${WINMAC_METAL_RT:-}" = only ]; then d WINMAC_METAL_RT_TOP_REFIT 12; fi
   d WINMAC_METAL_REFLECTION_OPT 1
   d WINMAC_SHADOW_26 1
   # Metal 4: command queue with inline MetalFX, exact-box blit coalescing, Metal 4 pipeline compiler (families 7 and 8
